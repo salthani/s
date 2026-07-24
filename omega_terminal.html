@@ -1,12 +1,24 @@
 <!doctype html>
 <!--
-  OMEGAMIND TERMINAL — display-only replica (Aurora VS / ES orderflow workstation)
-  ================================================================================
+  OMEGAMIND TERMINAL v2 — display-only replica (Aurora VS / ES orderflow workstation)
+  ===================================================================================
   SIMULATED DATA ONLY. This page contains NO order path, NO broker connection,
   NO kill-switch interaction — it is a pure front-end visualization driven by an
   in-page market simulator (ES around 7450, 0.25 tick). It arms/sizes/promotes
   NOTHING. A pluggable feed hook (window.OmegaFeed) is stubbed so a real
   read-only feed can be wired later.
+
+  v2 additions (all client-side, zero dependencies):
+   · working chart timeframe buttons (1m/5m/15m per column) + crosshair sync
+   · Time & Sales tape with sweep / block-print highlighting
+   · heatmap replay: ~17 min history buffer, zoom chips, wheel zoom,
+     drag-to-scrub (canvas or gold handle), REPLAY badge, LIVE snap-back
+   · Omega Assistant chat now answers (señal / niveles / riesgo / flujo / read)
+   · charts auto-scale with volume histogram, session VWAP + H/L,
+     off-scale levels pinned as edge chips
+   · sim events: liquidity sweeps + iceberg refills (tape, heatmap marks)
+   · RESTING vs POOL (cumulative depth) order-book views
+   · fps/draw-time meter, scale-to-fit toggle for smaller windows
 -->
 <html lang="en">
 <head>
@@ -204,7 +216,7 @@ body{
 
 /* ---------- right books column ---------- */
 #bookscol{display:flex;flex-direction:column;gap:5px;min-height:0}
-#dompanel{flex:1.35}
+#dompanel{flex:1.15}
 #poolpanel{flex:1}
 #domwait{flex:0 0 15px;display:flex;align-items:center;justify-content:center;font-size:8px;font-weight:700;
   letter-spacing:.06em;color:var(--red);background:#170a0e;border-bottom:1px solid #3d1420}
@@ -214,6 +226,25 @@ body{
 #poolnote .b{color:var(--teal)} #poolnote .a{color:var(--amb)}
 #cvPool{flex:1;width:100%;min-height:0;display:block}
 #bookfoot{flex:0 0 30px;padding:2px 7px;font-size:7.8px;line-height:1.5;color:var(--mut);border-top:1px solid var(--line);white-space:nowrap;overflow:hidden}
+
+/* chat thread */
+#chatlog{flex:0 0 auto;max-height:34%;overflow-y:auto;padding:4px 8px 5px;border-top:1px solid var(--line);
+  display:none;scrollbar-width:thin;scrollbar-color:#1c2536 transparent}
+#chatlog::-webkit-scrollbar{width:4px}#chatlog::-webkit-scrollbar-thumb{background:#1c2536}
+.msg{margin:3px 0;font-size:9.5px;line-height:1.5;padding:5px 9px;border-radius:9px;width:fit-content;max-width:96%}
+.msg.u{background:#123c63;border:1px solid #1e5c94;color:#cfe7ff;margin-left:auto;border-bottom-right-radius:2px}
+.msg.a{background:var(--ins);border:1px solid var(--line2);color:var(--ink2);border-bottom-left-radius:2px}
+.msg b{color:var(--ink)} .msg .up{color:var(--grn)} .msg .dn{color:var(--red)}
+
+/* time & sales */
+#tapepanel{flex:0.8}
+#cvTape{flex:1;width:100%;min-height:0;display:block}
+
+/* heatmap timeline scrub */
+#htscrub{position:absolute;left:0;right:52px;bottom:0;height:10px;cursor:ew-resize;z-index:2}
+#htscrub .rail{position:absolute;left:2px;right:2px;bottom:3px;height:3px;background:#131b2b;border-radius:2px}
+#htscrub .grip{position:absolute;bottom:1px;width:26px;height:7px;border-radius:3px;
+  background:linear-gradient(180deg,#ffd21f,#c79400);box-shadow:0 0 5px rgba(255,210,31,.5)}
 
 #toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#0e1826;border:1px solid var(--line2);
   color:var(--ink);font-size:10px;padding:6px 14px;border-radius:6px;opacity:0;transition:opacity .15s ease-out;pointer-events:none;z-index:99}
@@ -226,6 +257,7 @@ body{
   <span class="chip grn" id="modbtn">+ Module</span>
   <span class="chip mono" id="clock">13:26:47</span>
   <span class="chip grn"><span class="dot"></span>RTH</span>
+  <span class="chip mono" id="perf" title="render fps · draw ms">— fps</span>
   <div id="topstats" class="mono">
     <span class="chip">ES <b id="ts-es">7,465.00</b></span>
     <span class="chip">NQ <b id="ts-nq">28,782.25</b></span>
@@ -235,6 +267,7 @@ body{
   <div id="topright">
     <span class="chip">Default</span>
     <span class="chip">ES_1 ▾</span>
+    <span class="chip grn" id="fitbtn" title="scale terminal to fit window">FIT</span>
     <span class="chip blue" id="savebtn">Save</span>
     <span id="avatar">AS</span>
   </div>
@@ -280,6 +313,7 @@ body{
       </div>
       <div id="readlink"><b>Read</b> — Live market snapshot.</div>
     </div>
+    <div id="chatlog"></div>
     <div id="chatbar">
       <input id="chatin" placeholder="Pregunta al mercado o pide una señal..." autocomplete="off">
       <div class="cbtn" id="pausebtn" title="pause / resume feed">⏸</div>
@@ -292,7 +326,7 @@ body{
     <div class="phead">Price Chart<span class="win"><span>—</span><span>▢</span><span>✕</span></span></div>
     <div id="pctools">
       <span class="tbtn on">1×2 ▾</span><span class="tbtn">☰ Profiles</span><span class="tbtn">+ Add Chart</span>
-      <span class="tbtn">Sync Crosshair</span>
+      <span class="tbtn" id="syncbtn">Sync Crosshair</span>
       <span class="sp">1+2 (2 Charts) <span style="color:var(--mut2)">▾</span></span>
     </div>
     <div id="charts">
@@ -300,30 +334,30 @@ body{
         <div class="chead"><span class="sym">SPX</span><span class="px mono" id="hA-px">$7413.67</span>
           <span class="up" id="hA-chg" style="font-size:9px">▲ 0.07%</span>
           <span style="margin-left:auto"></span>
-          <span class="tbtn">15m ▾</span><span class="tbtn">▥ Candlestick ▾</span><span class="tbtn on">⚡ LIQ</span>
+          <span class="tbtn" id="tfA">15m ▾</span><span class="tbtn">▥ Candlestick ▾</span><span class="tbtn on">⚡ LIQ</span>
         </div>
-        <div class="csub"><span class="mchip">SPX · 15m</span><span class="mchip api">API</span>
+        <div class="csub"><span class="mchip" id="mcA">SPX · 15m</span><span class="mchip api">API</span>
           <span class="k">Charm:</span><b>OD ▾</b><span class="k">Hedge:</span><b>OD ▾</b><span class="k">Charm Dots:</span><b>OD ▾</b><span class="k">EM</span></div>
         <div class="clevels" id="lvlA"></div>
         <div class="cmom" id="momA"></div>
         <canvas class="cvchart" id="cvA"></canvas>
         <canvas class="cvdelta" id="cvAd"></canvas>
-        <div class="cfoot"><span class="tf on">1D</span><span class="tf">5D</span><span class="tf">1M</span><span class="tf">3M</span><span class="tf">6M</span><span class="tf">YTD</span><span class="tf">1Y</span><span class="tf">5Y</span><span class="tf">All</span>
+        <div class="cfoot"><span class="tf" data-tf="1">1m</span><span class="tf" data-tf="5">5m</span><span class="tf on" data-tf="15">15m</span>
           <span class="clk mono">🕐 <span id="clkA">12:53:27</span> ET</span></div>
       </div>
       <div class="chartcol" id="colB">
         <div class="chead"><span class="sym">SPX</span><span class="px mono" id="hB-px">$7413.67</span>
           <span class="up" id="hB-chg" style="font-size:9px">▲ 0.01%</span>
           <span style="margin-left:auto"></span>
-          <span class="tbtn">5m ▾</span><span class="tbtn">▥ Candlestick ▾</span><span class="tbtn on">⚡ LIQ</span>
+          <span class="tbtn" id="tfB">5m ▾</span><span class="tbtn">▥ Candlestick ▾</span><span class="tbtn on">⚡ LIQ</span>
         </div>
-        <div class="csub"><span class="mchip">SPX · 5m</span><span class="mchip api">API</span>
+        <div class="csub"><span class="mchip" id="mcB">SPX · 5m</span><span class="mchip api">API</span>
           <span class="k">Charm:</span><b>OD ▾</b><span class="k">Hedge:</span><b>OD ▾</b><span class="k">Charm Dots:</span><b>OD ▾</b><span class="k">EM</span></div>
         <div class="clevels" id="lvlB"></div>
         <div class="cmom" id="momB"></div>
         <canvas class="cvchart" id="cvB"></canvas>
         <canvas class="cvdelta" id="cvBd"></canvas>
-        <div class="cfoot"><span class="tf on">1D</span><span class="tf">5D</span><span class="tf">1M</span><span class="tf">3M</span><span class="tf">6M</span><span class="tf">YTD</span><span class="tf">1Y</span><span class="tf">5Y</span><span class="tf">All</span>
+        <div class="cfoot"><span class="tf" data-tf="1">1m</span><span class="tf on" data-tf="5">5m</span><span class="tf" data-tf="15">15m</span>
           <span class="clk mono">🕐 <span id="clkB">12:53:35</span> ET</span></div>
       </div>
     </div>
@@ -403,12 +437,16 @@ body{
           <span class="chip" style="height:15px">Tape <b id="ht-tape">23.0/s</b></span>
           <span class="chip grn" style="height:15px">GAMMA: <b id="ht-gamma">96%</b></span>
         </div>
-        <div id="heatarea"><canvas id="cvHeat"></canvas></div>
+        <div id="heatarea"><canvas id="cvHeat"></canvas>
+          <div id="htscrub"><div class="rail"></div><div class="grip" id="htgrip"></div></div>
+        </div>
         <div id="heatfoot" class="mono">
-          <span class="tbtn on" style="height:14px;font-size:8px">LIVE</span>
-          <span class="tbtn" style="height:14px;font-size:8px">1h</span><span class="tbtn" style="height:14px;font-size:8px">15m</span>
-          <span class="tbtn" style="height:14px;font-size:8px">5m</span><span class="tbtn" style="height:14px;font-size:8px">1m</span>
-          <span style="margin-left:auto;color:var(--mut2)">MC FVG · drag the gold handle to ride the timeline</span>
+          <span class="tbtn on" id="ht-live" style="height:14px;font-size:8px">LIVE</span>
+          <span class="tbtn htzoom" data-view="1000" style="height:14px;font-size:8px">15m</span>
+          <span class="tbtn htzoom" data-view="333" style="height:14px;font-size:8px">5m</span>
+          <span class="tbtn htzoom" data-view="133" style="height:14px;font-size:8px">2m</span>
+          <span class="tbtn htzoom" data-view="67" style="height:14px;font-size:8px">1m</span>
+          <span style="margin-left:auto;color:var(--mut2)">drag map / gold handle to ride the timeline · wheel = zoom</span>
         </div>
         <div id="cvdrow">
           <div class="cvdpanel">
@@ -435,9 +473,14 @@ body{
       <div id="domwait">WAIT — NO CONFIRMED EDGE</div>
       <canvas id="cvDom"></canvas>
     </section>
+    <section class="panel" id="tapepanel">
+      <div class="phead" style="font-size:9.5px">Time &amp; Sales
+        <span class="chip" style="height:13px;font-size:7.5px">ES</span><span class="win"><span>✕</span></span></div>
+      <canvas id="cvTape"></canvas>
+    </section>
     <section class="panel" id="poolpanel">
       <div class="phead" style="font-size:9.5px">Order Book (Pool + Resting)<span class="win"><span>✕</span></span></div>
-      <div id="pooltabs"><span class="tbtn" style="height:13px;font-size:7.5px">2h</span><span class="tbtn" style="height:13px;font-size:7.5px">6h</span><span class="tbtn on" style="height:13px;font-size:7.5px">RESTING</span><span class="tbtn" style="height:13px;font-size:7.5px">POOL</span></div>
+      <div id="pooltabs"><span class="tbtn" style="height:13px;font-size:7.5px">2h</span><span class="tbtn" style="height:13px;font-size:7.5px">6h</span><span class="tbtn on" id="tabrest" style="height:13px;font-size:7.5px">RESTING</span><span class="tbtn" id="tabpool" style="height:13px;font-size:7.5px">POOL</span></div>
       <div id="poolnote"><span class="b">BIDS — buyers waiting</span><span class="a">sellers waiting — ASKS</span></div>
       <canvas id="cvPool"></canvas>
       <div id="bookfoot" class="mono"></div>
@@ -489,6 +532,7 @@ const S={
   sig:{mode:'LONG', entryLo:7450.62, entryHi:7451.62, stop:7449.62, tgt:7454.02, ts:0},
   hold:{action:'HOLD', entry:7448.63, stop:7444.88, t1:7454.13, t2:7457.13, rr:2.10},
   optCvd:5300, lvFlow:-180,
+  tapeBuf:[], poolMode:'REST',
 };
 
 /* ---------- book ---------- */
@@ -530,7 +574,8 @@ function tickBars(px,sz,side){
 }
 
 /* ---------- heat history ---------- */
-const HEAT={COLS:560, ROWS:170, colMs:900};
+const HEAT={COLS:1120, ROWS:170, colMs:900};      // ~17 min of history in the buffer
+const HV={view:560, off:0};                        // visible columns + replay offset (0 = live)
 function initHeat(){
   const cv=document.createElement('canvas');
   cv.width=HEAT.COLS;cv.height=HEAT.ROWS;
@@ -569,6 +614,7 @@ function pushHeatCol(){
   if(h.vwap.length>HEAT.COLS){h.vwap.shift();h.px.shift();h.hi.shift();h.lo.shift();h.op.shift();h.colT.shift()}
   for(const m of h.marks)m.x--;
   h.marks=h.marks.filter(m=>m.x>-4);
+  if(HV.off>0)HV.off=Math.min(HV.off+1,HEAT.COLS-HV.view); // keep replay view stable as new columns arrive
   h.n++;
 }
 
@@ -586,6 +632,7 @@ function simTick(dt){          // dt ms (100)
   S.spread=Math.random()<0.06?2*T:T;
   // trades
   const n=Math.max(0,Math.round(2.3+g()*1.6));
+  const tm=etFmt.format(new Date()).slice(3);   // MM:SS wall clock for the tape
   let dcvd=0;
   for(let k=0;k<n;k++){
     const pUp=clamp(0.5+2.6*S.drift+0.16*Math.tanh((S.mid-prev)*4),0.06,0.94);
@@ -600,8 +647,34 @@ function simTick(dt){          // dt ms (100)
     const tot=pr.b+pr.s;if(tot>S.profMax)S.profMax=tot;
     S.lastTrade={px,sz,side};
     tickBars(px,sz,side);
+    S.tapeBuf.push({tm,px,sz,side,big:sz>=40,sw:false});
     S.tapeN++;
   }
+  // liquidity sweep: burst of aggressive prints walking several ticks
+  if(Math.random()<0.0035){
+    const side=(S.regime+g()*0.5)>=0?1:-1, steps=3+(Math.random()*5|0);
+    let spx=side>0?S.ba:S.bb;
+    for(let k=0;k<steps;k++){
+      const sz=30+(Math.random()*90|0);
+      dcvd+=side*sz;S.pv+=spx*sz;S.vv+=sz;
+      const pi=idxOf(spx);const pr=S.profile[pi]||(S.profile[pi]={b:0,s:0});
+      if(side>0)pr.b+=sz;else pr.s+=sz;
+      const tot=pr.b+pr.s;if(tot>S.profMax)S.profMax=tot;
+      tickBars(spx,sz,side);
+      S.tapeBuf.push({tm,px:spx,sz,side,big:true,sw:true});
+      S.tapeN++;spx+=side*T;
+    }
+    S.mid+=side*steps*T*0.7;S.delta1s+=side*120;
+    S.lastTrade={px:spx-side*T,sz:80,side};
+    if(S.heat)S.heat.marks.push({x:HEAT.COLS-1,px:S.mid,kind:'sweep',side});
+  }
+  // iceberg refill on a resting wall
+  if(Math.random()<0.0025){
+    const w=S.walls[(Math.random()*S.walls.length)|0];
+    w.tag='ICE';w.base=Math.min(230,w.base*1.25);
+    if(S.heat)S.heat.marks.push({x:HEAT.COLS-1,px:w.px,kind:'ice',side:w.side});
+  }
+  if(S.tapeBuf.length>160)S.tapeBuf.splice(0,S.tapeBuf.length-160);
   S.cvd+=dcvd;
   S.delta1s=0.7*S.delta1s+0.3*(dcvd*10);
   S.vwap=S.vv>0?S.pv/S.vv:S.vwap;
@@ -714,7 +787,7 @@ function renderLevels(){
   $('lvlA').innerHTML=html;$('lvlB').innerHTML=html;
 }
 function momHTML(tf,ageS){
-  const bars=tf===15?S.m15:S.m5;
+  const bars=tf===15?S.m15:tf===1?S.m1:S.m5;
   const L=bars.length,d=bars[L-1].c-bars[L-4].c;
   const dd=(bars[L-1].c-bars[L-2].c)-(bars[L-2].c-bars[L-3].c);
   const pos=d>=0;
@@ -798,8 +871,15 @@ function renderTops(){
   const eA=$('hA-chg'),eB=$('hB-chg');
   eA.textContent=`${cA>=0?'▲':'▼'} ${Math.abs(cA).toFixed(2)}%`;eA.className=cA>=0?'up':'dn';
   eB.textContent=`${cB>=0?'▲':'▼'} ${Math.abs(cB).toFixed(2)}%`;eB.className=cB>=0?'up':'dn';
-  $('momA').innerHTML=momHTML(15,700+(S.sec|0)%99);
-  $('momB').innerHTML=momHTML(5,40+(S.sec|0)%60);
+  $('momA').innerHTML=momHTML(CH.A.tf,700+(S.sec|0)%99);
+  $('momB').innerHTML=momHTML(CH.B.tf,40+(S.sec|0)%60);
+  const dw=$('domwait'),act=S.sec-S.sig.ts<60;
+  if(act){const lg=S.sig.mode==='LONG';
+    dw.textContent=`${S.sig.mode} — EDGE ACTIVE`;
+    dw.style.color=lg?'var(--grn)':'var(--red)';
+    dw.style.background=lg?'#08170f':'#170a0e';
+    dw.style.borderBottomColor=lg?'#14432d':'#3d1420';
+  }else{dw.textContent='WAIT — NO CONFIRMED EDGE';dw.style.color='var(--red)';dw.style.background='#170a0e';dw.style.borderBottomColor='#3d1420'}
 }
 const etFmt=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'});
 const etFmt12=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour12:true,hour:'2-digit',minute:'2-digit',second:'2-digit'});
@@ -854,28 +934,40 @@ function ema(arr,k,key){const out=[];let m=null;const a=2/(k+1);
   for(const b of arr){const v=key?b[key]:b;m=m==null?v:v*a+m*(1-a);out.push(m)}return out}
 
 /* ---------- price charts ---------- */
-function drawChart(cv,bars,tf){
+const CH={A:{tf:15},B:{tf:5},sync:false};
+const tfBars=tf=>tf===15?S.m15:tf===1?S.m1:S.m5;
+function drawChart(cv,bars,tf,otherId){
   const{ctx,w,h}=fit(cv);
   ctx.fillStyle='#060910';ctx.fillRect(0,0,w,h);
   const AX=42,N=Math.min(96,bars.length-1);
   const vis=bars.slice(bars.length-N);
   const pw=w-AX;
+  // auto-fit scale to visible bars (min 30-pt window so structure stays readable)
   let lo=1e9,hi=-1e9;
   for(const b of vis){if(b.l<lo)lo=b.l;if(b.h>hi)hi=b.h}
   lo+=SPXOFF;hi+=SPXOFF;
-  lo=Math.min(lo-4,S.lvl.pin-8);hi=Math.max(hi+4,S.lvl.charm+8);
+  if(hi-lo<30){const mp=(lo+hi)/2;lo=mp-15;hi=mp+15}
+  lo-=3;hi+=3;
   const Y=p=>h-(p-lo)/(hi-lo)*h;
   const bw=pw/N;
   // grid
+  const rng=hi-lo,step=rng>80?20:rng>36?10:rng>16?5:2.5;
   ctx.strokeStyle='rgba(120,140,175,0.07)';ctx.lineWidth=1;ctx.beginPath();
-  const step=(hi-lo)>90?20:10;
   for(let p=Math.ceil(lo/step)*step;p<hi;p+=step){ctx.moveTo(0,Y(p)+0.5);ctx.lineTo(pw,Y(p)+0.5)}
   ctx.stroke();
-  // teal supply/demand zones
+  // teal supply/demand zones (SPX space; harmless off-canvas when out of range)
   ctx.fillStyle='rgba(26,200,180,0.055)';
-  ctx.fillRect(0,Y(S.lvl.sup+3),pw,Y(S.lvl.sup-6)-Y(S.lvl.sup+3));
+  ctx.fillRect(0,Y(S.lvl.sup+3+SPXOFF),pw,Y(S.lvl.sup-6+SPXOFF)-Y(S.lvl.sup+3+SPXOFF));
   ctx.fillStyle='rgba(26,200,180,0.045)';
-  ctx.fillRect(0,Y(S.lvl.res+2),pw,Y(S.lvl.res-2)-Y(S.lvl.res+2));
+  ctx.fillRect(0,Y(S.lvl.res+2+SPXOFF),pw,Y(S.lvl.res-2+SPXOFF)-Y(S.lvl.res+2+SPXOFF));
+  // volume histogram (bottom band, colored by candle direction)
+  let vmax=1;for(const b of vis)if(b.v>vmax)vmax=b.v;
+  const vh=h*0.12;
+  for(let i=0;i<N;i++){
+    const b=vis[i],bh=b.v/vmax*vh;
+    ctx.fillStyle=b.c>=b.o?'rgba(47,217,124,0.22)':'rgba(255,93,93,0.20)';
+    ctx.fillRect(i*bw+1,h-bh,Math.max(1,bw-2),bh);
+  }
   // liquidity shelf bars (gold, right-anchored) from traded profile
   const shelves=[];
   for(const k in S.profile){const px=pxOf(+k)+SPXOFF;if(px>lo&&px<hi){const v=S.profile[k].b+S.profile[k].s;shelves.push([px,v])}}
@@ -896,22 +988,40 @@ function drawChart(cv,bars,tf){
     for(let i=0;i<N;i++){const y=Y(em[i]+at[i]*mul);i?ctx.lineTo(i*bw+bw/2,y):ctx.moveTo(bw/2,y)}
     ctx.stroke();
   }
-  // level lines + edge chips
+  // level lines: in-range → line + chip; out-of-range → chip pinned at edge with arrow
   const chip=(txt,y,fg,bg)=>{ctx.font='700 8px ui-monospace,Menlo,monospace';
     const tw=ctx.measureText(txt).width+8;
     ctx.fillStyle=bg;ctx.fillRect(2,y-6,tw,12);
     ctx.fillStyle=fg;ctx.fillText(txt,6,y+3)};
   const line=(p,col,dash)=>{ctx.strokeStyle=col;ctx.lineWidth=1;ctx.setLineDash(dash||[]);
     ctx.beginPath();ctx.moveTo(0,Y(p)+0.5);ctx.lineTo(pw,Y(p)+0.5);ctx.stroke();ctx.setLineDash([])};
-  line(S.lvl.res,'rgba(255,93,93,0.5)');       chip('RES',Y(S.lvl.res),'#ff8f8f','rgba(70,15,25,0.9)');
-  line(S.lvl.magnet,'rgba(229,86,242,0.45)');  chip('MAG',Y(S.lvl.magnet),'#f2a1fa','rgba(60,15,70,0.9)');
-  line(S.lvl.sup,'rgba(47,217,124,0.5)');      chip('SUP',Y(S.lvl.sup),'#7fe8ad','rgba(10,50,30,0.9)');
-  line(S.lvl.charm,'rgba(155,120,255,0.4)',[2,3]); chip('CHARM',Y(S.lvl.charm),'#c3aaff','rgba(35,25,75,0.9)');
-  line(S.lvl.pin,'rgba(255,176,46,0.45)',[2,3]);   chip('PIN',Y(S.lvl.pin),'#ffcf7a','rgba(70,45,8,0.9)');
-  // put wall
-  line(S.lvl.putWall,'rgba(255,70,80,0.75)',[5,4]);
-  ctx.font='700 8px ui-monospace,Menlo,monospace';ctx.fillStyle='#ff6b74';
-  ctx.fillText('Put Wall '+S.lvl.putWall.toFixed(0),pw-86,Y(S.lvl.putWall)-4);
+  let edgeUp=0,edgeDn=0;
+  const lvl=(p,col,dash,name,fg,bg)=>{
+    const ps=p+SPXOFF;
+    if(ps>lo+1&&ps<hi-1){line(ps,col,dash);chip(name,Y(ps),fg,bg)}
+    else if(ps>=hi-1)chip(name+' ↑',9+12*edgeUp++,fg,bg);
+    else chip(name+' ↓',h-9-12*edgeDn++,fg,bg);
+  };
+  lvl(S.lvl.res,'rgba(255,93,93,0.5)',null,'RES','#ff8f8f','rgba(70,15,25,0.9)');
+  lvl(S.lvl.magnet,'rgba(229,86,242,0.45)',null,'MAG','#f2a1fa','rgba(60,15,70,0.9)');
+  lvl(S.lvl.sup,'rgba(47,217,124,0.5)',null,'SUP','#7fe8ad','rgba(10,50,30,0.9)');
+  lvl(S.lvl.charm,'rgba(155,120,255,0.4)',[2,3],'CHARM','#c3aaff','rgba(35,25,75,0.9)');
+  lvl(S.lvl.pin,'rgba(255,176,46,0.45)',[2,3],'PIN','#ffcf7a','rgba(70,45,8,0.9)');
+  lvl(S.lvl.putWall,'rgba(255,70,80,0.75)',[5,4],'PUT '+S.lvl.putWall.toFixed(0),'#ff6b74','rgba(60,12,20,0.9)');
+  // session high/low from the full series
+  let sHi=-1e9,sLo=1e9;
+  for(const b of bars){if(b.h>sHi)sHi=b.h;if(b.l<sLo)sLo=b.l}
+  sHi+=SPXOFF;sLo+=SPXOFF;
+  ctx.font='700 8px ui-monospace,Menlo,monospace';
+  if(sHi<hi-1){line(sHi,'rgba(220,230,245,0.30)',[6,4]);ctx.fillStyle='rgba(220,230,245,0.6)';ctx.fillText('S-HI '+sHi.toFixed(2),pw-70,Y(sHi)-3)}
+  if(sLo>lo+1){line(sLo,'rgba(220,230,245,0.30)',[6,4]);ctx.fillStyle='rgba(220,230,245,0.6)';ctx.fillText('S-LO '+sLo.toFixed(2),pw-70,Y(sLo)+9)}
+  // session VWAP
+  const vw=S.vwap+SPXOFF;
+  if(vw>lo+1&&vw<hi-1){
+    ctx.strokeStyle='rgba(56,217,245,0.55)';ctx.setLineDash([2,3]);ctx.lineWidth=1.2;
+    ctx.beginPath();ctx.moveTo(0,Y(vw)+0.5);ctx.lineTo(pw,Y(vw)+0.5);ctx.stroke();ctx.setLineDash([]);
+    ctx.fillStyle='#38d9f5';ctx.fillText('VWAP',pw-108,Y(vw)-3);
+  }
   // candles
   for(let i=0;i<N;i++){
     const b=vis[i],x=i*bw+bw/2,up=b.c>=b.o;
@@ -925,15 +1035,19 @@ function drawChart(cv,bars,tf){
   ctx.fillStyle='#0a0e15';ctx.fillRect(pw,0,AX,h);
   ctx.strokeStyle='rgba(120,140,175,0.12)';ctx.beginPath();ctx.moveTo(pw+0.5,0);ctx.lineTo(pw+0.5,h);ctx.stroke();
   ctx.font='8.5px ui-monospace,Menlo,monospace';ctx.fillStyle='#5b6980';
-  for(let p=Math.ceil(lo/step)*step;p<hi;p+=step)ctx.fillText(p.toFixed(0)+'.00',pw+4,Y(p)+3);
-  // last price tag
+  for(let p=Math.ceil(lo/step)*step;p<hi;p+=step)ctx.fillText(p.toFixed(step%1?2:0)+(step%1?'':'.00'),pw+4,Y(p)+3);
+  // last price tag + pulse dot
   const last=closes[closes.length-1],ly=Y(last);
   ctx.fillStyle=vis[N-1].c>=vis[N-1].o?'#0d3b24':'#43141c';
   ctx.fillRect(pw,ly-6,AX,12);
   ctx.fillStyle=vis[N-1].c>=vis[N-1].o?'#4be395':'#ff8a90';
   ctx.fillText(last.toFixed(2),pw+3,ly+3.5);
-  // crosshair
-  const m=XH[cv.id];
+  const pu=0.45+0.35*Math.sin(S.t/180);
+  ctx.beginPath();ctx.arc(pw-bw/2,ly,2.6,0,7);
+  ctx.fillStyle=`rgba(255,210,80,${pu})`;ctx.fill();
+  // crosshair (shared with the twin chart when sync is on)
+  let m=XH[cv.id];
+  if(!m&&CH.sync)m=XH[otherId];
   if(m&&m.x<pw){
     ctx.strokeStyle='rgba(200,215,235,0.35)';ctx.setLineDash([3,3]);ctx.lineWidth=1;
     ctx.beginPath();ctx.moveTo(m.x+0.5,0);ctx.lineTo(m.x+0.5,h);ctx.moveTo(0,m.y+0.5);ctx.lineTo(pw,m.y+0.5);ctx.stroke();
@@ -942,9 +1056,9 @@ function drawChart(cv,bars,tf){
     ctx.fillStyle='#1a2334';ctx.fillRect(pw,m.y-6,AX,12);
     ctx.fillStyle='#d5e2f2';ctx.fillText(p.toFixed(2),pw+3,m.y+3.5);
     const bi=clamp(Math.floor(m.x/bw),0,N-1),b=vis[bi];
-    ctx.fillStyle='rgba(10,14,21,0.85)';ctx.fillRect(4,4,168,13);
+    ctx.fillStyle='rgba(10,14,21,0.85)';ctx.fillRect(4,4,196,13);
     ctx.fillStyle='#93a1b5';
-    ctx.fillText(`O ${(b.o+SPXOFF).toFixed(2)} H ${(b.h+SPXOFF).toFixed(2)} L ${(b.l+SPXOFF).toFixed(2)} C ${(b.c+SPXOFF).toFixed(2)}`,8,14);
+    ctx.fillText(`O ${(b.o+SPXOFF).toFixed(2)} H ${(b.h+SPXOFF).toFixed(2)} L ${(b.l+SPXOFF).toFixed(2)} C ${(b.c+SPXOFF).toFixed(2)} V ${b.v|0}`,8,14);
   }
 }
 function drawDelta(cv,bars){
@@ -980,10 +1094,13 @@ function drawHeat(){
   const px0=0,pw=w-AX;
   const hHist=S.heat;
   ctx.imageSmoothingEnabled=true;
-  ctx.drawImage(hHist.cv,0,0,HEAT.COLS,HEAT.ROWS,px0,0,pw,h);
-  const half=HEAT.ROWS>>1,rh=h/HEAT.ROWS,colW=pw/HEAT.COLS;
+  // visible window into the history buffer: HV.view columns, HV.off columns back from live
+  const sx=clamp(HEAT.COLS-HV.view-HV.off,0,Math.max(0,HEAT.COLS-HV.view));
+  ctx.drawImage(hHist.cv,sx,0,HV.view,HEAT.ROWS,px0,0,pw,h);
+  const half=HEAT.ROWS>>1,rh=h/HEAT.ROWS,colW=pw/HV.view;
   const Y=px=>(half-(px/T-hHist.center))*rh;
-  const Xc=ci=>px0+ci*colW;
+  const Xc=ci=>px0+(ci-sx)*colW;               // ci in buffer coords (0..COLS-1, COLS-1 = newest)
+  const start=HEAT.COLS-hHist.px.length;       // buffer col of series index 0
   // volume profile — translucent overlay hugging the left edge (bookmap style)
   const PROF=92;
   for(let r=0;r<HEAT.ROWS;r+=1){
@@ -995,31 +1112,32 @@ function drawHeat(){
     ctx.fillStyle='rgba(226,74,86,0.5)';ctx.fillRect(px0,y,wv*(1-bFrac),Math.max(1,rh*0.85));
     ctx.fillStyle='rgba(26,200,180,0.45)';ctx.fillRect(px0+wv*(1-bFrac),y,wv*bFrac,Math.max(1,rh*0.85));
   }
-  // candle overlay (aggregated heat columns, chunky, right-weighted)
-  const CP=14,nCAll=Math.floor(hHist.px.length/CP);
-  const nC=Math.min(nCAll,40);
-  const off=hHist.px.length-nC*CP;
-  for(let c=0;c<nC;c++){
-    const a=off+c*CP,b=a+CP-1;
-    if(b>=hHist.px.length)break;
+  // candle overlay (aggregated heat columns, chunky, anchored to the buffer grid)
+  const CP=Math.max(6,Math.round(HV.view/40)),ciEnd=sx+HV.view;
+  for(let c0=Math.floor(Math.max(start,sx-CP)/CP)*CP;c0<ciEnd;c0+=CP){
+    const a=c0-start;if(a+1>=hHist.px.length)break;
+    if(a<0)continue;
+    const b=Math.min(a+CP-1,hHist.px.length-1);
     let o=hHist.op[a],cl=hHist.px[b],hh=-1e9,ll=1e9;
     for(let k=a;k<=b;k++){if(hHist.hi[k]>hh)hh=hHist.hi[k];if(hHist.lo[k]<ll)ll=hHist.lo[k]}
-    const x=Xc((a+b)/2+0.5),up=cl>=o;
-    const cw=CP*colW*0.62;
+    const x=Xc(c0+(b-a)/2+0.5),up=cl>=o;
+    const cw=(b-a+1)*colW*0.62;
     ctx.strokeStyle=up?'rgba(70,240,150,0.9)':'rgba(255,90,100,0.9)';ctx.lineWidth=1;
     ctx.beginPath();ctx.moveTo(x,Y(hh));ctx.lineTo(x,Y(ll));ctx.stroke();
     ctx.fillStyle=up?'rgba(34,190,105,0.95)':'rgba(226,72,84,0.95)';
     const y1=Y(Math.max(o,cl)),y2=Y(Math.min(o,cl));
     ctx.fillRect(x-cw/2,y1,cw,Math.max(1.2,y2-y1));
   }
-  // vwap lines
+  // vwap lines (only the visible slice)
   const lineSeries=(arr,col,wd,dash,shift)=>{
     ctx.strokeStyle=col;ctx.lineWidth=wd;if(dash)ctx.setLineDash(dash);
     ctx.beginPath();
-    const start=HEAT.COLS-arr.length;
-    for(let k=0;k<arr.length;k++){
-      const x=Xc(start+k),y=Y(arr[k]+(shift||0));
-      k?ctx.lineTo(x,y):ctx.moveTo(x,y);
+    const st=HEAT.COLS-arr.length;
+    const kFrom=Math.max(0,sx-st-1),kTo=Math.min(arr.length-1,sx+HV.view-st+1);
+    let pen=false;
+    for(let k=kFrom;k<=kTo;k++){
+      const x=Xc(st+k),y=Y(arr[k]+(shift||0));
+      pen?ctx.lineTo(x,y):ctx.moveTo(x,y);pen=true;
     }
     ctx.stroke();ctx.setLineDash([]);
   };
@@ -1031,16 +1149,22 @@ function drawHeat(){
   // EU POC
   ctx.strokeStyle='rgba(56,217,245,0.5)';ctx.setLineDash([2,4]);
   ctx.beginPath();ctx.moveTo(px0,Y(7437.75)+0.5);ctx.lineTo(px0+pw,Y(7437.75)+0.5);ctx.stroke();ctx.setLineDash([]);
-  // signal / wall markers
+  // signal / wall / sweep / iceberg markers
   for(const m of hHist.marks){
+    if(m.x<sx||m.x>sx+HV.view)continue;
     const x=Xc(m.x),y=Y(m.px);
-    if(x<px0)continue;
     if(m.kind==='sig'){
       ctx.beginPath();ctx.arc(x,y,6,0,7);
       ctx.fillStyle=m.side>0?'rgba(34,197,94,0.25)':'rgba(244,63,94,0.25)';ctx.fill();
       ctx.strokeStyle=m.side>0?'#2fd97c':'#ff5d5d';ctx.lineWidth=1.4;ctx.stroke();
       ctx.fillStyle=m.side>0?'#2fd97c':'#ff5d5d';
       ctx.font='7px sans-serif';ctx.fillText(m.side>0?'▲':'▼',x-3,y+2.5);
+    }else if(m.kind==='sweep'){
+      ctx.fillStyle='rgba(255,176,46,0.95)';ctx.font='700 7.5px ui-monospace,monospace';
+      ctx.fillText('⚡SWEEP',x-16,m.side>0?y+10:y-5);
+    }else if(m.kind==='ice'){
+      ctx.fillStyle='rgba(56,217,245,0.9)';ctx.font='700 7.5px ui-monospace,monospace';
+      ctx.fillText('ICE+',x-9,y-5);
     }else{
       ctx.fillStyle='rgba(229,86,242,0.85)';ctx.font='700 7.5px ui-monospace,monospace';
       ctx.fillText('ΔWALL',x-14,y-5);
@@ -1088,6 +1212,16 @@ function drawHeat(){
     ctx.fillStyle='#25324a';ctx.fillRect(w-AX,m.y-6,AX,12);
     ctx.fillStyle='#e8f0fa';ctx.font='8.3px ui-monospace,monospace';ctx.fillText(p.toFixed(2),w-AX+4,m.y+3.5);
   }
+  // replay badge when scrubbed off live
+  if(HV.off>0){
+    ctx.fillStyle='rgba(59,42,8,0.92)';ctx.fillRect(px0+pw-78,6,72,13);
+    ctx.strokeStyle='#6b4d0e';ctx.strokeRect(px0+pw-77.5,6.5,71,12);
+    ctx.fillStyle='#ffb02e';ctx.font='700 8px ui-monospace,monospace';
+    ctx.fillText('◄ REPLAY -'+Math.round(HV.off*HEAT.colMs/1000)+'s',px0+pw-74,15.5);
+  }
+  // gold scrub grip position (right edge = live)
+  const grip=$('htgrip'),maxOff=Math.max(1,HEAT.COLS-HV.view);
+  grip.style.left=`calc(${((1-HV.off/maxOff)*100).toFixed(2)}% - ${(26*(1-HV.off/maxOff)).toFixed(1)}px)`;
 }
 
 /* ---------- CVD & Delta panels ---------- */
@@ -1217,11 +1351,55 @@ function drawDom(){
   }
 }
 
+/* ---------- time & sales tape ---------- */
+function drawTape(){
+  const cv=$('cvTape'),{ctx,w,h}=fit(cv);
+  ctx.fillStyle='#070a10';ctx.fillRect(0,0,w,h);
+  const rh=12.5,n=Math.min(S.tapeBuf.length,Math.floor((h-4)/rh));
+  for(let r=0;r<n;r++){
+    const t=S.tapeBuf[S.tapeBuf.length-1-r],y=3+r*rh;
+    if(t.sw){ctx.fillStyle='rgba(255,176,46,0.13)';ctx.fillRect(0,y-1,w,rh)}
+    else if(t.big){ctx.fillStyle=t.side>0?'rgba(47,217,124,0.09)':'rgba(255,93,93,0.09)';ctx.fillRect(0,y-1,w,rh)}
+    ctx.font='8.3px ui-monospace,Menlo,monospace';
+    ctx.fillStyle='#4c5a70';ctx.fillText(t.tm,4,y+8);
+    ctx.fillStyle=t.side>0?'#2fd97c':'#ff5d5d';
+    if(t.big)ctx.font='700 8.3px ui-monospace,Menlo,monospace';
+    ctx.fillText(t.px.toFixed(2),36,y+8);
+    ctx.fillText(String(t.sz),86,y+8);
+    if(t.sw){ctx.fillStyle='#ffb02e';ctx.font='700 6.8px ui-monospace,monospace';ctx.fillText('SWEEP',w-36,y+8)}
+    else{ctx.font='8.3px ui-monospace,monospace';
+      ctx.fillStyle=t.side>0?'rgba(47,217,124,0.7)':'rgba(255,93,93,0.7)';
+      ctx.fillText(t.side>0?'▲':'▼',w-14,y+8)}
+  }
+}
+
 /* ---------- pool / resting book ---------- */
 function drawPool(){
   const cv=$('cvPool'),{ctx,w,h}=fit(cv);
   ctx.fillStyle='#070a10';ctx.fillRect(0,0,w,h);
   const mi=idxOf(S.mid),NL=8;
+  if(S.poolMode==='POOL'){ // cumulative depth from mid outward
+    const NL2=24,rowH=(h-16)/(NL2*2);
+    ctx.font='7.8px ui-monospace,Menlo,monospace';
+    let cum=0;const asks=[],bids=[];
+    for(let d=1;d<=NL2;d++){cum+=sizeAt(mi+d,S.t);asks.push([mi+d,cum])}
+    cum=0;for(let d=1;d<=NL2;d++){cum+=sizeAt(mi-d,S.t);bids.push([mi-d,cum])}
+    const cmax=Math.max(asks[NL2-1][1],bids[NL2-1][1])||1;
+    for(let r=0;r<NL2;r++){
+      const[i,c]=asks[NL2-1-r],y=2+r*rowH,bw2=(w-58)*c/cmax;
+      ctx.fillStyle='rgba(255,176,46,0.38)';ctx.fillRect(w-4-bw2,y,bw2,Math.max(1,rowH-1));
+      if(r%4===0){ctx.fillStyle='#e0a25e';ctx.fillText(pxOf(i).toFixed(2),4,y+rowH*0.85)}
+    }
+    const midY=2+NL2*rowH+5;
+    ctx.strokeStyle='rgba(120,140,175,0.2)';ctx.beginPath();ctx.moveTo(0,midY-2.5);ctx.lineTo(w,midY-2.5);ctx.stroke();
+    ctx.fillStyle='#5b6980';ctx.fillText('— '+p2(S.mid)+' —',w/2-26,midY+3.5);
+    for(let r=0;r<NL2;r++){
+      const[i,c]=bids[r],y=midY+8+r*rowH,bw2=(w-58)*c/cmax;
+      ctx.fillStyle='rgba(26,200,180,0.36)';ctx.fillRect(w-4-bw2,y,bw2,Math.max(1,rowH-1));
+      if(r%4===0){ctx.fillStyle='#5eead4';ctx.fillText(pxOf(i).toFixed(2),4,y+rowH*0.85)}
+    }
+    return;
+  }
   const pick=(side)=>{
     const out=[];
     for(let d=2;d<44;d++){
@@ -1281,13 +1459,40 @@ $('pausebtn').addEventListener('click',()=>{
 document.addEventListener('keydown',e=>{
   if(e.code==='Space'&&document.activeElement!==$('chatin')){e.preventDefault();$('pausebtn').click()}
 });
+function addMsg(cls,html){
+  const log=$('chatlog');log.style.display='block';
+  const d=document.createElement('div');d.className='msg '+cls;d.innerHTML=html;
+  log.appendChild(d);
+  while(log.children.length>40)log.removeChild(log.firstChild);
+  log.scrollTop=log.scrollHeight;
+}
+function assistantReply(q){
+  const s=q.toLowerCase();
+  const active=S.sec-S.sig.ts<60,long=S.sig.mode==='LONG';
+  const bias=S.regime>0.35?'alcista':S.regime<-0.35?'bajista':'neutral';
+  if(/señal|senal|signal|entrada|entry/.test(s))
+    return active
+      ?`Señal activa: <b class="${long?'up':'dn'}">${S.sig.mode}</b> zona <b>${p2(Math.min(S.sig.entryLo,S.sig.entryHi))}–${p2(Math.max(S.sig.entryLo,S.sig.entryHi))}</b> · stop <b class="dn">${p2(S.sig.stop)}</b> · target <b class="up">${p2(S.sig.tgt)}</b>. Gestión: BE en +1R.`
+      :`<b>WAIT</b> — sin edge confirmado. Última señal hace ${Math.round(S.sec-S.sig.ts)}s. Market Read mapea escenarios; Live Signals dispara entradas.`;
+  if(/nivel|level|wall|muro|soporte|resist/.test(s)){
+    const res=S.walls.filter(w=>w.side>0).sort((a,b)=>b.base-a.base)[0];
+    const sup=S.walls.filter(w=>w.side<0).sort((a,b)=>b.base-a.base)[0];
+    return `Muros: resistencia <b class="dn">${p2(res.px)}</b> (${Math.round(res.base)}) · soporte <b class="up">${p2(sup.px)}</b> (${Math.round(sup.base)}). Niveles: MAGNET <b>${fmtC(S.lvl.magnet)}</b> · PIN ${fmtC(S.lvl.pin)} · Put wall ${fmtC(S.lvl.putWall)} · Gamma flip ${p2(S.lvl.gflip)}.`;
+  }
+  if(/riesgo|risk|stop/.test(s))
+    return `Plan: entry <b>${p2(S.hold.entry)}</b> · stop <b class="dn">${p2(S.hold.stop)}</b> (${p1((S.hold.entry-S.hold.stop)/T)} ticks) · T1 <b class="up">${p2(S.hold.t1)}</b> · R/R <b>${S.hold.rr.toFixed(2)}</b>. Invalidación: cierre bajo el stop o señal opuesta explícita.`;
+  if(/cvd|delta|flujo|flow|ofi/.test(s))
+    return `Flujo: CVD <b class="${S.cvd>=0?'up':'dn'}">${sgn(S.cvd)}</b> · Δ1s ${sgn(S.delta1s)} · OFI ${sgn(S.ofi)} · absorción ${p2(S.absorb)}. Presión de toque ${Math.round(S.touch*100)}% lado ${S.touch>=0.5?'bid':'ask'} — flujo ${S.cvd>=0?'comprador':'vendedor'}.`;
+  if(/help|ayuda|\?$/.test(s))
+    return `Leo el estado simulado en vivo: prueba <b>señal</b>, <b>niveles</b>, <b>riesgo</b>, <b>flujo</b> o <b>read</b>. (Display-only: no envío órdenes.)`;
+  return `Read: precio <b>${fmtC(S.mid)}</b> ${S.mid>=S.vwap?'sobre':'bajo'} VWAP ${p2(S.vwap)} · sesgo <b>${bias}</b> (regime ${p2(S.regime)}) · CVD ${sgn(S.cvd)} · estado <b class="${active?(long?'up':'dn'):'amb'}">${active?S.sig.mode:'WAIT'}</b>.`;
+}
 function chatSend(){
   const v=$('chatin').value.trim();
   if(!v)return;
   $('chatin').value='';
-  const edge=S.sec-S.sig.ts<60;
-  toast(edge?`Señal activa: ${S.sig.mode} ${p2(S.sig.entryLo)}–${p2(S.sig.entryHi)} · stop ${p2(S.sig.stop)}`
-            :'WAIT — no confirmed edge · Market Read maps scenarios; Live Signals controls entries');
+  addMsg('u',v.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])));
+  setTimeout(()=>addMsg('a',assistantReply(v)),380+Math.random()*420);
 }
 $('sendbtn').addEventListener('click',chatSend);
 $('chatin').addEventListener('keydown',e=>{if(e.key==='Enter')chatSend()});
@@ -1295,32 +1500,106 @@ $('savebtn').addEventListener('click',()=>toast('Layout saved (local only — di
 $('modbtn').addEventListener('click',()=>toast('Module gallery — not wired in this display-only build'));
 $('mrbtn').addEventListener('click',()=>{renderMarketRead();toast('Market read refreshed')});
 
+/* ---------- chart timeframe + crosshair sync ---------- */
+for(const col of['A','B']){
+  document.querySelectorAll('#col'+col+' .tf').forEach(b=>b.addEventListener('click',()=>{
+    CH[col].tf=+b.dataset.tf;
+    document.querySelectorAll('#col'+col+' .tf').forEach(x=>x.classList.toggle('on',x===b));
+    $('tf'+col).textContent=CH[col].tf+'m ▾';
+    $('mc'+col).textContent='SPX · '+CH[col].tf+'m';
+  }));
+}
+$('syncbtn').addEventListener('click',()=>{
+  CH.sync=!CH.sync;$('syncbtn').classList.toggle('on',CH.sync);
+  toast('Crosshair sync '+(CH.sync?'ON':'OFF'));
+});
+
+/* ---------- heatmap zoom / replay scrub ---------- */
+(function(){
+  const heatCv=$('cvHeat');
+  const maxOff=()=>Math.max(0,HEAT.COLS-HV.view);
+  const setLive=()=>{const b=$('ht-live'),on=HV.off===0;
+    b.textContent=on?'LIVE':'REPLAY';
+    b.style.background=on?'#0e2a40':'#3b2a08';b.style.borderColor=on?'#1c4d74':'#6b4d0e';
+    b.style.color=on?'#7cc7ff':'var(--amb)'};
+  let drag=null;
+  $('htscrub').addEventListener('mousedown',e=>{drag={x:e.clientX,off:HV.off,mode:'grip'};e.preventDefault()});
+  heatCv.addEventListener('mousedown',e=>{drag={x:e.clientX,off:HV.off,mode:'pan'}});
+  window.addEventListener('mousemove',e=>{
+    if(!drag)return;
+    const r=heatCv.getBoundingClientRect(),pw=Math.max(40,r.width-52);
+    const perPx=drag.mode==='grip'?HEAT.COLS/pw:HV.view/pw;
+    const dx=e.clientX-drag.x;
+    HV.off=clamp(Math.round(drag.off+(drag.mode==='grip'?-dx:dx)*perPx),0,maxOff());
+    setLive();
+  });
+  window.addEventListener('mouseup',()=>drag=null);
+  heatCv.addEventListener('wheel',e=>{
+    e.preventDefault();
+    HV.view=clamp(Math.round(HV.view*(e.deltaY>0?1.25:0.8)),67,HEAT.COLS);
+    HV.off=clamp(HV.off,0,maxOff());
+    document.querySelectorAll('.htzoom').forEach(x=>x.classList.remove('on'));
+  },{passive:false});
+  $('ht-live').addEventListener('click',()=>{
+    HV.off=0;HV.view=560;setLive();
+    document.querySelectorAll('.htzoom').forEach(x=>x.classList.remove('on'));
+  });
+  document.querySelectorAll('.htzoom').forEach(b=>b.addEventListener('click',()=>{
+    HV.view=+b.dataset.view;HV.off=clamp(HV.off,0,maxOff());
+    document.querySelectorAll('.htzoom').forEach(x=>x.classList.toggle('on',x===b));
+  }));
+})();
+
+/* ---------- pool tabs ---------- */
+$('tabrest').addEventListener('click',()=>{S.poolMode='REST';
+  $('tabrest').classList.add('on');$('tabpool').classList.remove('on')});
+$('tabpool').addEventListener('click',()=>{S.poolMode='POOL';
+  $('tabpool').classList.add('on');$('tabrest').classList.remove('on')});
+
+/* ---------- scale-to-fit ---------- */
+let FIT=true;
+function applyFit(){
+  const z=Math.min(1,(window.innerWidth-4)/1835);   // topbar min-content ≈ 1813px, keep margin
+  document.body.style.zoom=(FIT&&z<1)?z:1;
+  $('fitbtn').style.opacity=FIT?'1':'0.45';
+}
+$('fitbtn').addEventListener('click',()=>{FIT=!FIT;applyFit();toast(FIT?'Scale-to-fit ON':'Scale-to-fit OFF (native 1:1)')});
+window.addEventListener('resize',applyFit);
+
 /* ════════════════ BOOT ════════════════ */
 for(const id of['cvA','cvB','cvHeat'])trackXhair($(id));
 setInterval(()=>{if(S.run)simTick(100)},100);
 seed();
-let frame=0;
+applyFit();
+let frame=0,fpsN=0,fpsT=performance.now(),drawMs=0;
 function loop(){
-  frame++;
+  const t0=performance.now();
+  frame++;fpsN++;
   drawHeat();
   drawDom();
   if(frame%2===0){
-    drawChart($('cvA'),S.m15,15);
-    drawChart($('cvB'),S.m5,5);
+    drawChart($('cvA'),tfBars(CH.A.tf),CH.A.tf,'cvB');
+    drawChart($('cvB'),tfBars(CH.B.tf),CH.B.tf,'cvA');
     drawCvd($('cvCvd1'),260);
     drawCvd($('cvCvd2'),130);
+    drawTape();
   }
   if(frame%4===0){
-    drawDelta($('cvAd'),S.m15);
-    drawDelta($('cvBd'),S.m5);
+    drawDelta($('cvAd'),tfBars(CH.A.tf));
+    drawDelta($('cvBd'),tfBars(CH.B.tf));
     drawPool();
     drawLiq();
+  }
+  drawMs=0.9*drawMs+0.1*(performance.now()-t0);
+  const now=performance.now();
+  if(now-fpsT>=1000){
+    $('perf').textContent=`${Math.round(fpsN*1000/(now-fpsT))} fps · ${drawMs.toFixed(1)}ms`;
+    fpsN=0;fpsT=now;
   }
   requestAnimationFrame(loop);
 }
 loop();
-window.addEventListener('resize',()=>{/* canvases refit lazily in each draw */});
-console.log('%cOMEGAMIND TERMINAL — simulated display-only replica. No order path. window.OmegaFeed.connect() is the live-feed stub.','color:#38d9f5');
+console.log('%cOMEGAMIND TERMINAL v2 — simulated display-only replica. No order path. window.OmegaFeed.connect() is the live-feed stub.','color:#38d9f5');
 </script>
 </body>
 </html>

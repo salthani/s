@@ -35,6 +35,31 @@ Live behaviors: prices random-walk with regime shifts, walls hold/migrate
 (ΔWALL), a display-only signal engine flips WAIT/LONG/SHORT across all panels,
 crosshairs on charts + heatmap, `Space` or the ⏸ button pauses the feed.
 
+## v2 — interactive upgrades
+
+Everything below is still client-side and zero-dependency:
+
+- **Working chart controls** — 1m / 5m / 15m timeframe buttons per chart column
+  (header, sub-strip and momentum row follow), plus a **Sync Crosshair** toggle.
+- **Time & Sales tape** (right column) — live prints with block-trade
+  highlighting and amber **SWEEP** rows.
+- **Heatmap replay** — ~17 minutes of history in the buffer. Zoom with the
+  15m/5m/2m/1m chips or the mouse wheel; scrub by dragging the map or the gold
+  handle; a `◄ REPLAY -Ns` badge shows how far back you are; **LIVE** snaps back.
+- **Omega Assistant answers** — the chat bar now keeps a message thread and
+  replies from live sim state: try `señal`, `niveles`, `riesgo`, `flujo`, or
+  anything else for a compact market read.
+- **Readable charts** — auto-fit scaling (no more squashed candles), volume
+  histogram, session VWAP line, session high/low, and off-scale gamma levels
+  pinned to the chart edge as `RES ↑`-style chips.
+- **Sim events** — liquidity sweeps (multi-tick aggressive bursts) and iceberg
+  refills, marked on the tape (`SWEEP`) and heatmap (`⚡SWEEP`, `ICE+`).
+- **RESTING vs POOL tabs** — the lower book toggles between top resting orders
+  and a cumulative-depth pool view.
+- **Status extras** — fps + draw-time meter in the top bar, live edge banner
+  above the DOM ladder, and a **FIT** toggle that scales the whole terminal to
+  windows narrower than 1780 px.
+
 ## Notes
 
 - Palette is domain-convention (bookmap liquidity ramp, teal bids / red-magenta
