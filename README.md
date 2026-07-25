@@ -60,6 +60,29 @@ Everything below is still client-side and zero-dependency:
   above the DOM ladder, and a **FIT** toggle that scales the whole terminal to
   windows narrower than 1780 px.
 
+## v3 — real-data anchor
+
+The build now ships with a **real market snapshot** baked in (`window.OMEGA_REAL`,
+fetched from Alpha Vantage at build time) and a `DATA` chip in the top bar that
+states exactly what is real:
+
+| Layer | Status |
+|---|---|
+| SPX level, prev close, day % | **Real** — SPY quote ×10.03 (est index scale) |
+| NQ chip | **Real NDX anchor** — QQQ ×41.1 + est futures basis |
+| "1D" chart timeframe | **Real** — 100 actual daily candles (Mar–Jul 2026) |
+| Last-session OHLC / VWAP / S-HI / S-LO | **Real envelope** — intraday path interpolated inside the real session OHLC (free tier has no intraday feed) |
+| ES chip | Estimate — SPX + display basis (no free futures feed) |
+| VIX chip | Simulated (no free VIX endpoint) |
+| Order book, tape, CVD, heatmap, walls, signals | **Simulated** — no public API provides ES depth |
+
+The sim now *orbits* the real anchor (mean-reverting pull) instead of drifting
+to fiction. `OmegaFeed.connect({apiKey})` — or opening the file with
+`?avkey=YOUR_KEY` — polls a delayed quote from alphavantage.co (user's own free
+key) and re-anchors live; inside the sandboxed artifact page the fetch is
+blocked by CSP and the terminal stays on the baked snapshot. Read-only either
+way: prices in, nothing out.
+
 ## Notes
 
 - Palette is domain-convention (bookmap liquidity ramp, teal bids / red-magenta

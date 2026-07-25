@@ -19,6 +19,16 @@
    · sim events: liquidity sweeps + iceberg refills (tape, heatmap marks)
    · RESTING vs POOL (cumulative depth) order-book views
    · fps/draw-time meter, scale-to-fit toggle for smaller windows
+
+  REAL-DATA LAYER (v3): window.OMEGA_REAL (injected at build) anchors the
+  terminal to real prices — SPY/QQQ quotes and 100 real daily candles from
+  Alpha Vantage, scaled to index points (×10.03 / ×41.1, labeled est).
+  The last session's intraday path is interpolated INSIDE the real session
+  OHLC envelope (free tier has no intraday feed). The "1D" chart timeframe
+  is fully real. VIX and ALL orderflow (book, tape, CVD, walls) remain
+  simulated — no public API provides ES depth. OmegaFeed.connect({apiKey})
+  re-anchors live from alphavantage.co (works outside sandboxed pages;
+  also reads ?avkey= from the URL).
 -->
 <html lang="en">
 <head>
@@ -258,11 +268,12 @@ body{
   <span class="chip mono" id="clock">13:26:47</span>
   <span class="chip grn"><span class="dot"></span>RTH</span>
   <span class="chip mono" id="perf" title="render fps · draw ms">— fps</span>
+  <span class="chip" id="datachip" title="all data simulated">DATA: SIM</span>
   <div id="topstats" class="mono">
-    <span class="chip">ES <b id="ts-es">7,465.00</b></span>
-    <span class="chip">NQ <b id="ts-nq">28,782.25</b></span>
-    <span class="chip">SPX <b id="ts-spx">7,415</b></span>
-    <span class="chip">VIX <b id="ts-vix">19.21</b></span>
+    <span class="chip" title="est: SPX + display basis (no free futures feed)">ES <b id="ts-es">7,465.00</b></span>
+    <span class="chip" title="est: real NDX (QQQ×41.1) + futures basis">NQ <b id="ts-nq">28,782.25</b></span>
+    <span class="chip" title="real anchor: SPY×10.03 (est index scale)">SPX <b id="ts-spx">7,415</b></span>
+    <span class="chip" title="simulated — no free VIX endpoint">VIX <b id="ts-vix">19.21</b></span>
   </div>
   <div id="topright">
     <span class="chip">Default</span>
@@ -342,7 +353,7 @@ body{
         <div class="cmom" id="momA"></div>
         <canvas class="cvchart" id="cvA"></canvas>
         <canvas class="cvdelta" id="cvAd"></canvas>
-        <div class="cfoot"><span class="tf" data-tf="1">1m</span><span class="tf" data-tf="5">5m</span><span class="tf on" data-tf="15">15m</span>
+        <div class="cfoot"><span class="tf" data-tf="1">1m</span><span class="tf" data-tf="5">5m</span><span class="tf on" data-tf="15">15m</span><span class="tf" data-tf="D">1D</span>
           <span class="clk mono">🕐 <span id="clkA">12:53:27</span> ET</span></div>
       </div>
       <div class="chartcol" id="colB">
@@ -357,7 +368,7 @@ body{
         <div class="cmom" id="momB"></div>
         <canvas class="cvchart" id="cvB"></canvas>
         <canvas class="cvdelta" id="cvBd"></canvas>
-        <div class="cfoot"><span class="tf" data-tf="1">1m</span><span class="tf on" data-tf="5">5m</span><span class="tf" data-tf="15">15m</span>
+        <div class="cfoot"><span class="tf" data-tf="1">1m</span><span class="tf on" data-tf="5">5m</span><span class="tf" data-tf="15">15m</span><span class="tf" data-tf="D">1D</span>
           <span class="clk mono">🕐 <span id="clkB">12:53:35</span> ET</span></div>
       </div>
     </div>
@@ -489,6 +500,12 @@ body{
 </div>
 
 <div id="toast"></div>
+<script id="omega-real">
+/* REAL MARKET SNAPSHOT — injected at build time from Alpha Vantage.
+   null → pure simulator. Prices in SPX points; bars oldest→newest as
+   [o,h,l,c,v] with volume rescaled to sim units. Orderflow stays simulated. */
+window.OMEGA_REAL={"asof":"2026-07-24 16:00 ET (close)","day":"2026-07-24","label":"REAL 07-24 CLOSE","source":"Alpha Vantage GLOBAL_QUOTE + TIME_SERIES_DAILY · SPY×10.03 / QQQ×41.1 (est index scale)","spxPerSpy":10.03,"spx":7411.47,"prevSpx":7403.95,"ndx":28121.85,"vix":null,"session":{"o":7407.26,"h":7459.51,"l":7395.02,"c":7411.47},"barsD":[[6770.85,6846.58,6716.69,6823.71,1481],[6836.75,6891.51,6816.59,6871.85,1117],[6841.26,6875.87,6776.37,6833.54,1504],[6754.3,6781.38,6717.69,6743.97,1420],[6683.89,6819.6,6643.77,6803.05,1448],[6797.53,6854.1,6767.84,6792.12,1150],[6796.13,6821.2,6753.6,6783.59,965],[6731.73,6736.65,6678.68,6680.58,1536],[6712.78,6743.52,6633.44,6642.77,1371],[6703.85,6740.86,6691.21,6710.37,1157],[6744.07,6764.63,6717.09,6728.02,1229],[6703.65,6717.29,6631.74,6634.14,1158],[6589.41,6649.69,6571.36,6617.79,1570],[6584.8,6586.6,6466.54,6505.16,2308],[6600.44,6646.03,6559.02,6573.46,1902],[6532.74,6590.01,6518.3,6551.4,1361],[6606.46,6628.73,6562.03,6587.9,1279],[6540.16,6568.15,6467.54,6470.25,1361],[6444.28,6445.88,6350.04,6359.92,1462],[6420.3,6422.91,6311.68,6338.66,1400],[6408.57,6534.95,6398.94,6522.91,2152],[6558.62,6604.96,6549.59,6572.06,1380],[6483.59,6601.75,6470.45,6577.97,964],[6578.28,6616.99,6574.87,6609.07,552],[6586.2,6615.89,6530.13,6611.98,987],[6784.19,6791.11,6734.74,6780.38,1320],[6768.65,6832.03,6757.91,6819.5,806],[6833.64,6840.76,6804.85,6814.98,596],[6794.42,6883.59,6786.1,6881.58,764],[6897.53,6966.64,6897.23,6965.43,895],[6973.46,7023.81,6962.83,7020.4,822],[7031.63,7048.88,7006.26,7037.65,705],[7082.58,7145.27,7078.77,7122.7,997],[7109.06,7120.4,7082.58,7108.46,614],[7124.11,7134.09,7047.48,7061.92,831],[7112.77,7135.84,7103.45,7133.44,600],[7116.29,7144.97,7043.87,7105.75,792],[7128.82,7166.13,7111.37,7160.82,637],[7153.1,7177.77,7144.32,7173.16,467],[7139.5,7150.19,7113.78,7138.25,608],[7131.33,7143.37,7104.95,7137.15,590],[7167.74,7219.49,7125.76,7208.16,949],[7234.14,7270.45,7226.31,7228.12,607],[7222.3,7242.86,7171.35,7201.64,733],[7239.35,7272.15,7236.54,7259.41,521],[7303.44,7367.94,7300.03,7360.31,752],[7372.55,7383.38,7319.39,7337.75,730],[7371.35,7402.94,7367.74,7398.33,666],[7386.59,7430.12,7386.59,7415.18,621],[7391.01,7410.57,7340.25,7403.95,764],[7406.85,7461.42,7376.76,7445.37,624],[7458.81,7517.79,7457.91,7504.15,639],[7440.15,7456.9,7401.74,7413.88,852],[7420.49,7436.39,7355.9,7408.66,675],[7369.84,7398.63,7337.25,7359.31,765],[7379.17,7440.96,7360.92,7434.74,612],[7408.56,7471.05,7392.41,7449.48,611],[7484.79,7511.87,7467.13,7478.77,589],[7522.6,7543.86,7506.15,7528.42,580],[7531.33,7536.34,7504.65,7527.11,594],[7525.01,7574.15,7514.78,7568.64,586],[7581.68,7603.54,7569.54,7587.49,777],[7576.26,7625.61,7569.54,7608.16,616],[7593.01,7626.81,7590.2,7618.49,446],[7604.24,7610.76,7558.31,7565.03,725],[7543.56,7605.85,7537.24,7593.61,704],[7545.67,7550.78,7377.32,7397.63,1326],[7455.9,7475.76,7404.05,7414.38,696],[7458.61,7491.41,7247.58,7392.61,1237],[7355.9,7405.95,7275.06,7276.06,851],[7309.46,7422.2,7265.78,7399.73,1218],[7429.32,7466.73,7372.35,7439.75,805],[7541.06,7589.5,7540.15,7570.94,849],[7568.14,7577.06,7521.3,7525.81,946],[7535.44,7544.06,7414.38,7431.83,1212],[7500.03,7504.75,7460.92,7489.8,1141],[7499.43,7524.31,7453.59,7466.23,658],[7360.11,7418.49,7344.97,7357.81,943],[7373.76,7421.65,7330.33,7354.4,810],[7411.27,7415.88,7317.89,7365.03,764],[7311.32,7387.4,7187.3,7311.77,1002],[7387.35,7437.85,7342.86,7432.23,819],[7435.14,7502.64,7431.13,7490.1,785],[7472.35,7516.83,7446.02,7479.97,664],[7496.42,7535.64,7422.5,7470.14,811],[7509.86,7546.67,7496.52,7535.34,715],[7524.71,7532.13,7474.46,7499.53,617],[7453.89,7483.88,7417.29,7476.36,617],[7495.92,7542.26,7478.27,7539.65,585],[7543.06,7576.86,7503.44,7572.15,595],[7547.27,7561.72,7502.44,7514.18,621],[7531.63,7556,7509.06,7540.85,496],[7565.03,7578.47,7524.51,7570.74,618],[7550.18,7568.34,7501.24,7529.72,655],[7443.06,7495.32,7430.22,7455.2,884],[7493.01,7509.76,7437.35,7443.16,711],[7485.29,7512.87,7464.13,7505.25,484],[7488.6,7522.7,7486.09,7496.52,463],[7415.88,7447.88,7374.16,7403.95,782],[7407.26,7459.51,7395.02,7411.47,621]]};
+</script>
 <script>
 'use strict';
 /* ════════════════════════════════════════════════════════════════════
@@ -525,7 +542,7 @@ const S={
     {px:7427.00, side:-1, base:130, tag:'HOLDING', born:0},
   ],
   mult:{}, profile:{}, profMax:1,
-  m1:[], m5:[], m15:[],
+  m1:[], m5:[], m15:[], mD:[],
   heat:null,
   cvdS:{n:0, cvd:[], opt:[], lv:[], px:[], marks:[]},
   domDelta:{}, domPrev:{},
@@ -533,6 +550,7 @@ const S={
   hold:{action:'HOLD', entry:7448.63, stop:7444.88, t1:7454.13, t2:7457.13, rr:2.10},
   optCvd:5300, lvFlow:-180,
   tapeBuf:[], poolMode:'REST',
+  anchor:null,          // real-data anchor (ES space); sim orbits this when set
 };
 
 /* ---------- book ---------- */
@@ -624,7 +642,8 @@ function simTick(dt){          // dt ms (100)
   // regime + drift
   S.regime=clamp(S.regime-S.regime*0.004*dt/100+g()*0.028,-1,1);
   S.drift=0.86*S.drift+0.14*(S.regime*0.018+g()*0.045);
-  const pull=(S.vwap-S.mid)*0.0016+(S.lvl.magnet-S.mid)*0.00003;
+  const pull=(S.vwap-S.mid)*0.0016+(S.lvl.magnet-S.mid)*0.00003
+            +(S.anchor!=null?(S.anchor-S.mid)*(0.003+0.02*Math.min(1,Math.abs(S.anchor-S.mid)/6)):0);
   const prev=S.mid;
   S.mid+=S.drift+pull+g()*0.085;
   if(S.heat){if(S.mid>S.heat.colHi)S.heat.colHi=S.mid;if(S.mid<S.heat.colLo)S.heat.colLo=S.mid}
@@ -787,13 +806,13 @@ function renderLevels(){
   $('lvlA').innerHTML=html;$('lvlB').innerHTML=html;
 }
 function momHTML(tf,ageS){
-  const bars=tf===15?S.m15:tf===1?S.m1:S.m5;
+  const bars=tfBars(tf);
   const L=bars.length,d=bars[L-1].c-bars[L-4].c;
   const dd=(bars[L-1].c-bars[L-2].c)-(bars[L-2].c-bars[L-3].c);
   const pos=d>=0;
   const word=`${pos?'POSITIVE':'NEGATIVE'} ${dd*(pos?1:-1)>=0?'ACCELERATING':'FADING'}`;
   return `<span class="k">MOMENTUM</span><span class="mchip" style="font-size:7.5px">FLOW</span>`+
-    `<span class="mut">| ${tf}m</span><span class="up" style="font-size:7.5px">● LIVE</span><span class="mut">AGE ${ageS}s</span>`+
+    `<span class="mut">| ${tfLabel(tf)}</span><span class="up" style="font-size:7.5px">● LIVE</span><span class="mut">AGE ${ageS}s</span>`+
     `<span class="${pos?'up':'dn'}" style="font-weight:700">${word}</span>`+
     `<span class="${pos?'up':'dn'} mono">Δ ${sgn(d*4.4)} · %Δ ${sgn(dd*2)}</span>`;
 }
@@ -862,12 +881,15 @@ function renderAurora(){
 }
 function renderTops(){
   $('ts-es').textContent=fmtC(S.mid);
-  $('ts-nq').textContent=fmtC(S.mid*3.864-9-S.regime*8);
-  $('ts-spx').textContent=Math.round(S.mid-37).toLocaleString();
-  $('ts-vix').textContent=p2(19.21-S.regime*0.6);
+  $('ts-nq').textContent=fmtC(R0.ndx!=null
+    ?R0.ndx+28+(S.mid-R0.esBase)*3.3          // real NDX + est futures basis, beta-tracked
+    :S.mid*3.864-9-S.regime*8);
+  $('ts-spx').textContent=Math.round(S.mid-37.3).toLocaleString();
+  $('ts-vix').textContent=p2((R0.vix!=null?R0.vix:19.21)-S.regime*0.6);
   const spx=S.mid-37.3;
   $('hA-px').textContent='$'+fmtC(spx);$('hB-px').textContent='$'+fmtC(spx);
-  const cA=(spx/7408.5-1)*100,cB=(spx/7412.9-1)*100;
+  const baseA=R0.prevSpx!=null?R0.prevSpx:7408.5,baseB=R0.prevSpx!=null?R0.prevSpx:7412.9;
+  const cA=(spx/baseA-1)*100,cB=(spx/baseB-1)*100;
   const eA=$('hA-chg'),eB=$('hB-chg');
   eA.textContent=`${cA>=0?'▲':'▼'} ${Math.abs(cA).toFixed(2)}%`;eA.className=cA>=0?'up':'dn';
   eB.textContent=`${cB>=0?'▲':'▼'} ${Math.abs(cB).toFixed(2)}%`;eB.className=cB>=0?'up':'dn';
@@ -896,10 +918,13 @@ setInterval(renderClocks,1000);
 
 /* ---------- seed ---------- */
 function seed(){
+  applyRealAnchor(window.OMEGA_REAL);      // move the world to the real print first
   S.m15=seedSeries(140,900,S.mid);
   S.m5=seedSeries(160,300,S.mid);
   S.m1=seedSeries(240,60,S.mid);
+  S.mD=seedSeries(100,23400,S.mid);        // fallback; replaced by real dailies when present
   S.pv=S.mid*52000;S.vv=52000;S.vwap=S.mid-1.3;S.pv=S.vwap*S.vv;
+  applyRealBars(window.OMEGA_REAL);        // then graft real bars over the synthetic tail
   initHeat();
   // prefill heat history + cvd series so every panel opens full-width
   for(let k=0;k<HEAT.COLS*2;k++){simTick(100);if(k%2===0)pushHeatCol();}
@@ -908,13 +933,140 @@ function seed(){
   renderLevels();renderMarketRead();renderHold();renderAurora();renderTops();renderClocks();
 }
 
-/* ---------- pluggable feed stub ---------- */
+/* ════════════════ REAL-DATA LAYER ════════════════
+   Prices only. The orderflow (book, tape, CVD, walls) stays simulated —
+   no public API provides ES depth. The sim orbits the real anchor. */
+const ES_BASIS=37.3;                      // display convention: ES ≈ SPX + basis
+const R0={spx:null,prevSpx:null,ndx:null,vix:null,esBase:null,asof:null};
+function shiftWorld(dES){                 // move every price-anchored structure
+  const dI=Math.round(dES/T);dES=dI*T;
+  if(dI===0)return;
+  S.mid+=dES;S.bb+=dES;S.ba+=dES;S.vwap+=dES;S.micro+=dES;S.pv=S.vwap*S.vv;
+  for(const k in S.lvl)S.lvl[k]+=dES;
+  for(const w of S.walls)w.px+=dES;
+  S.sig.entryLo+=dES;S.sig.entryHi+=dES;S.sig.stop+=dES;S.sig.tgt+=dES;
+  const H=S.hold;H.entry+=dES;H.stop+=dES;H.t1+=dES;H.t2+=dES;
+  const sh=o=>{const n={};for(const k in o)n[+k+dI]=o[k];return n};
+  S.profile=sh(S.profile);S.mult=sh(S.mult);S.domPrev=sh(S.domPrev);S.domDelta=sh(S.domDelta);
+  for(const a of[S.m1,S.m5,S.m15])for(const b of a){b.o+=dES;b.h+=dES;b.l+=dES;b.c+=dES}
+  if(S.heat){
+    S.heat.center+=dI;
+    for(const arr of[S.heat.vwap,S.heat.px,S.heat.hi,S.heat.lo,S.heat.op])
+      for(let i=0;i<arr.length;i++)arr[i]+=dES;
+    S.heat.colHi+=dES;S.heat.colLo+=dES;S.heat.colOp+=dES;
+    for(const m of S.heat.marks)m.px+=dES;
+  }
+  if(typeof DOMV!=='undefined'&&DOMV.center!=null)DOMV.center+=dI;
+}
+function applyRealAnchor(R){              // call BEFORE synthetic seeding
+  if(!R||!isFinite(R.spx))return;
+  R0.spx=R.spx;R0.prevSpx=R.prevSpx;R0.ndx=R.ndx;R0.vix=R.vix;R0.asof=R.asof;
+  R0.esBase=R.spx+ES_BASIS;
+  S.anchor=R0.esBase;
+  shiftWorld(R0.esBase-S.mid);
+}
+function bridgeBars(o,h,l,c,n){           // brownian bridge o→c rescaled to touch h/l
+  const pts=[o];
+  for(let i=1;i<n;i++)pts.push(pts[i-1]+g()*0.9);
+  const drift=(c-pts[n-1])/n;              // pin the endpoint
+  for(let i=1;i<n;i++)pts[i]+=drift*i;
+  pts.push(c);
+  // scale into [l,h], pin o/c, then force exact H/L touches with local bumps
+  let out=pts.slice();
+  for(let it=0;it<2;it++){
+    let mn=1e18,mx=-1e18;for(const p of out){if(p<mn)mn=p;if(p>mx)mx=p}
+    const sc=(h-l)/Math.max(0.01,mx-mn);
+    out=out.map(p=>l+(p-mn)*sc);
+    const a=out[0],b2=out[n];
+    out=out.map((p,i)=>{const t=i/n;return p+(o-a)*(1-t)+(c-b2)*t});
+  }
+  for(const[target,isMax]of[[h,true],[l,false]]){
+    let idx=1,ext=isMax?-1e18:1e18;
+    for(let i=1;i<n;i++){const p=out[i];if(isMax?p>ext:p<ext){ext=p;idx=i}}
+    const d=target-ext;
+    if((isMax&&d>0)||(!isMax&&d<0))
+      for(let i=1;i<n;i++)out[i]+=d*Math.exp(-((i-idx)*(i-idx))/392);
+  }
+  return out;
+}
+function applyRealBars(R){                // call AFTER synthetic seeding
+  if(!R||!isFinite(R.spx))return;
+  // 100 real daily candles → the "D" timeframe (ES display space)
+  if(R.barsD&&R.barsD.length>10)
+    S.mD=R.barsD.map(r=>({o:r[0]+ES_BASIS,h:r[1]+ES_BASIS,l:r[2]+ES_BASIS,
+      c:r[3]+ES_BASIS,v:r[4],d:(r[3]-r[0])*r[4]*0.35}));
+  // intraday: interpolated 1-min path constrained to the REAL session OHLC,
+  // aggregated to 5m/15m so all TFs agree (free tier has no intraday feed)
+  if(R.session){
+    const se=R.session,N=390;
+    const path=bridgeBars(se.o+ES_BASIS,se.h+ES_BASIS,se.l+ES_BASIS,se.c+ES_BASIS,N);
+    const u=i=>0.55+1.5*Math.pow(Math.abs(i/N-0.5)*2,2)+Math.random()*0.3; // U-shaped volume
+    const m1=[];
+    for(let i=0;i<N;i++){
+      const o1=path[i],c1=path[i+1];
+      const hi=Math.max(o1,c1)+Math.random()*0.35,lo=Math.min(o1,c1)-Math.random()*0.35;
+      const v=520*u(i);
+      m1.push({o:o1,h:Math.min(hi,se.h+ES_BASIS+0.01),l:Math.max(lo,se.l+ES_BASIS-0.01),c:c1,v,d:(c1-o1)*v*0.35});
+    }
+    const agg=(src,k)=>{const out=[];
+      for(let i=0;i<src.length;i+=k){
+        const ch=src.slice(i,i+k);if(!ch.length)break;
+        out.push({o:ch[0].o,h:Math.max(...ch.map(b=>b.h)),l:Math.min(...ch.map(b=>b.l)),
+          c:ch[ch.length-1].c,v:ch.reduce((s,b)=>s+b.v,0),d:ch.reduce((s,b)=>s+b.d,0)});
+      }return out};
+    const graft=(arr,real)=>arr.slice(0,Math.max(0,arr.length-real.length)).concat(real);
+    S.m1=graft(S.m1,m1.slice(-240));
+    S.m5=graft(S.m5,agg(m1,5));
+    S.m15=graft(S.m15,agg(m1,15));
+    let pv=0,vv=0;for(const b of m1){pv+=(b.h+b.l+b.c)/3*b.v;vv+=b.v}
+    if(vv>0){S.vwap=pv/vv;S.vv=Math.max(1000,vv);S.pv=S.vwap*S.vv}
+  }
+  setDataChip(R.label||'REAL ANCHOR',(R.source||'')+' · as of '+(R.asof||'?')+' · orderflow simulated','cy');
+}
+function setDataChip(txt,title,tone){
+  const dc=$('datachip');dc.textContent='DATA: '+txt;dc.title=title;
+  if(tone==='cy'){dc.style.color='var(--cy)';dc.style.borderColor='#164e63';dc.style.background='#0a1f2c'}
+  else if(tone==='grn'){dc.style.color='var(--grn)';dc.style.borderColor='#14532d';dc.style.background='#0b2b1a'}
+}
+
+/* ---------- pluggable feed: live re-anchor via Alpha Vantage ---------- */
 window.OmegaFeed={
-  mode:'sim',
-  /* connect({url, map}) — poll a read-only JSON endpoint and override
-     S.mid / S.cvd / book walls from real data. Intentionally left as a
-     stub: this build is display-only and ships with the simulator. */
-  connect(){console.warn('OmegaFeed: live adapter not wired — running simulator');}
+  mode:window.OMEGA_REAL?'snapshot':'sim',
+  timer:null,
+  /* connect({apiKey, symbol='SPY', intervalMs=60000}) — polls a delayed
+     quote from alphavantage.co (browser fetch; needs the user's own free
+     key, also accepted as ?avkey=... in the URL) and re-anchors the
+     terminal to the real print. Blocked inside the Artifact sandbox (CSP);
+     works when the file is opened locally. Read-only: prices in, nothing out. */
+  async connect(opts={}){
+    const key=opts.apiKey||new URLSearchParams(location.search).get('avkey');
+    if(!key){toast('OmegaFeed: no API key — staying on '+this.mode+' data');return false}
+    const sym=opts.symbol||'SPY';
+    const ratio=window.OMEGA_REAL&&OMEGA_REAL.spxPerSpy||10;
+    const poll=async()=>{
+      try{
+        const r=await fetch(`https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=${sym}&apikey=${key}`);
+        const j=await r.json();const q=j['Global Quote']||{};
+        const px=parseFloat(q['05. price']);
+        if(!isFinite(px))throw new Error(j.Note||j.Information||'no quote in response');
+        const spx=sym==='SPY'?px*ratio:px;
+        S.anchor=spx+ES_BASIS;
+        shiftWorld(S.anchor-S.mid);
+        this.mode='live-delayed';
+        setDataChip('LIVE POLL '+q['07. latest trading day'],
+          'alphavantage.co GLOBAL_QUOTE '+sym+' (delayed) · orderflow simulated','grn');
+      }catch(e){
+        toast('OmegaFeed: '+(e instanceof TypeError
+          ?'fetch blocked (offline or sandbox CSP) — keeping '+this.mode+' data'
+          :String(e.message||e)));
+      }
+    };
+    await poll();
+    clearInterval(this.timer);
+    this.timer=setInterval(poll,Math.max(30000,opts.intervalMs||60000));
+    return true;
+  },
+  disconnect(){clearInterval(this.timer);this.timer=null;toast('OmegaFeed: polling stopped')}
 };
 /* ════════════════ RENDER LAYER ════════════════ */
 const SPXOFF=-37.3;
@@ -935,7 +1087,8 @@ function ema(arr,k,key){const out=[];let m=null;const a=2/(k+1);
 
 /* ---------- price charts ---------- */
 const CH={A:{tf:15},B:{tf:5},sync:false};
-const tfBars=tf=>tf===15?S.m15:tf===1?S.m1:S.m5;
+const tfBars=tf=>tf==='D'?S.mD:tf===15?S.m15:tf===1?S.m1:S.m5;
+const tfLabel=tf=>tf==='D'?'1D':tf+'m';
 function drawChart(cv,bars,tf,otherId){
   const{ctx,w,h}=fit(cv);
   ctx.fillStyle='#060910';ctx.fillRect(0,0,w,h);
@@ -951,7 +1104,7 @@ function drawChart(cv,bars,tf,otherId){
   const Y=p=>h-(p-lo)/(hi-lo)*h;
   const bw=pw/N;
   // grid
-  const rng=hi-lo,step=rng>80?20:rng>36?10:rng>16?5:2.5;
+  const rng=hi-lo,step=rng>900?250:rng>380?100:rng>170?50:rng>80?20:rng>36?10:rng>16?5:2.5;
   ctx.strokeStyle='rgba(120,140,175,0.07)';ctx.lineWidth=1;ctx.beginPath();
   for(let p=Math.ceil(lo/step)*step;p<hi;p+=step){ctx.moveTo(0,Y(p)+0.5);ctx.lineTo(pw,Y(p)+0.5)}
   ctx.stroke();
@@ -1485,7 +1638,7 @@ function assistantReply(q){
     return `Flujo: CVD <b class="${S.cvd>=0?'up':'dn'}">${sgn(S.cvd)}</b> · Δ1s ${sgn(S.delta1s)} · OFI ${sgn(S.ofi)} · absorción ${p2(S.absorb)}. Presión de toque ${Math.round(S.touch*100)}% lado ${S.touch>=0.5?'bid':'ask'} — flujo ${S.cvd>=0?'comprador':'vendedor'}.`;
   if(/help|ayuda|\?$/.test(s))
     return `Leo el estado simulado en vivo: prueba <b>señal</b>, <b>niveles</b>, <b>riesgo</b>, <b>flujo</b> o <b>read</b>. (Display-only: no envío órdenes.)`;
-  return `Read: precio <b>${fmtC(S.mid)}</b> ${S.mid>=S.vwap?'sobre':'bajo'} VWAP ${p2(S.vwap)} · sesgo <b>${bias}</b> (regime ${p2(S.regime)}) · CVD ${sgn(S.cvd)} · estado <b class="${active?(long?'up':'dn'):'amb'}">${active?S.sig.mode:'WAIT'}</b>.`;
+  return `Read: precio <b>${fmtC(S.mid)}</b> ${S.mid>=S.vwap?'sobre':'bajo'} VWAP ${p2(S.vwap)} · sesgo <b>${bias}</b> (regime ${p2(S.regime)}) · CVD ${sgn(S.cvd)} · estado <b class="${active?(long?'up':'dn'):'amb'}">${active?S.sig.mode:'WAIT'}</b>. Datos: ${window.OMEGA_REAL?'anclados al cierre real '+window.OMEGA_REAL.day+' (flujo simulado)':'simulados'}.`;
 }
 function chatSend(){
   const v=$('chatin').value.trim();
@@ -1503,10 +1656,10 @@ $('mrbtn').addEventListener('click',()=>{renderMarketRead();toast('Market read r
 /* ---------- chart timeframe + crosshair sync ---------- */
 for(const col of['A','B']){
   document.querySelectorAll('#col'+col+' .tf').forEach(b=>b.addEventListener('click',()=>{
-    CH[col].tf=+b.dataset.tf;
+    CH[col].tf=b.dataset.tf==='D'?'D':+b.dataset.tf;
     document.querySelectorAll('#col'+col+' .tf').forEach(x=>x.classList.toggle('on',x===b));
-    $('tf'+col).textContent=CH[col].tf+'m ▾';
-    $('mc'+col).textContent='SPX · '+CH[col].tf+'m';
+    $('tf'+col).textContent=tfLabel(CH[col].tf)+' ▾';
+    $('mc'+col).textContent='SPX · '+tfLabel(CH[col].tf);
   }));
 }
 $('syncbtn').addEventListener('click',()=>{
